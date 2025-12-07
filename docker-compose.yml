@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - app-data:/app/data
+    env_file:
+      - .env
+    environment:
+      - DATASOURCE_URL=jdbc:sqlite:/app/data/kot-booking.db
+      - JAVA_OPTS=-Xmx512m
+      - BOT_TOKEN=${BOT_TOKEN}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+    restart: unless-stopped
+
+volumes:
+  app-data:
+    driver: local
+
