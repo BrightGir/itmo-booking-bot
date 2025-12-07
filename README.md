@@ -42,9 +42,10 @@ cd kot-booking
 ```bash
 # Токен Telegram бота (получить у @BotFather)
 export BOT_TOKEN="your_telegram_bot_token"
-
 # Ключ шифрования токенов (минимум 32 символа)
 export ENCRYPTION_KEY="your-super-secret-encryption-key-here"
+export DATASOURCE_URL="jdbc:sqlite:/data/kot-booking.db"
+
 ```
 
 ### 3. Запуск
