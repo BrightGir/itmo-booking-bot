@@ -16,19 +16,21 @@ import ru.bright.service.ConversationStateManager
 import ru.bright.service.auth.UserStateRepository
 import ru.bright.service.callback.CallbackHandler
 import ru.bright.service.dialog.StepFactory
+import ru.bright.service.messages.MessageKeys
+import ru.bright.service.messages.MessageProvider
 import ru.bright.service.security.GlobalRateLimiter
 
 class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                                        userStateRepository: UserStateRepository<US>,
                                        private val callbackHandlers: List<CallbackHandler<US>>,
                                        private val botToken: String,
+                                       private val messageProvider: MessageProvider,
                                        private val globalRateLimiter: GlobalRateLimiter = GlobalRateLimiter()) {
 
     private val conversationStateManager: ConversationStateManager<US> = ConversationStateManager(stepFactory, userStateRepository)
     
     private companion object {
         const val MAX_MESSAGE_LENGTH = 1000
-        const val RATE_LIMIT_MESSAGE = "⚠️ Too many requests. Wait for a minute."
     }
 
     val telegramBot: Bot = bot {
@@ -39,7 +41,7 @@ class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                 val chatId = callbackQuery.message?.chat?.id ?: return@callbackQuery
                 
                 if (!globalRateLimiter.checkCallback(chatId)) {
-                    bot.answerCallbackQuery(callbackQuery.id, text = RATE_LIMIT_MESSAGE)
+                    bot.answerCallbackQuery(callbackQuery.id, text = messageProvider.getMessage(MessageKeys.RATE_LIMIT_MESSAGE))
                     return@callbackQuery
                 }
                 
@@ -54,7 +56,7 @@ class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                 if (!globalRateLimiter.checkCommand(chatId)) {
                     ce.bot.sendMessage(
                         chatId = ChatId.fromId(chatId),
-                        text = RATE_LIMIT_MESSAGE
+                        text = messageProvider.getMessage(MessageKeys.RATE_LIMIT_MESSAGE)
                     )
                     return@handleCommand
                 }
@@ -65,7 +67,7 @@ class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                 if (msgText.length > MAX_MESSAGE_LENGTH) {
                     ce.bot.sendMessage(
                         chatId = ChatId.fromId(chatId),
-                        text = "❌ Message to long (max. $MAX_MESSAGE_LENGTH symbols)"
+                        text = messageProvider.getMessage(MessageKeys.MESSAGE_TOO_LONG, MAX_MESSAGE_LENGTH)
                     )
                     return@handleCommand
                 }
@@ -111,7 +113,7 @@ class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                 if (!globalRateLimiter.checkCommand(chatId)) {
                     bot.sendMessage(
                         chatId = ChatId.fromId(chatId),
-                        text = RATE_LIMIT_MESSAGE
+                        text = messageProvider.getMessage(MessageKeys.RATE_LIMIT_MESSAGE)
                     )
                     return@text
                 }
@@ -119,7 +121,7 @@ class BookingBot<US : BaseUserSession>(stepFactory: StepFactory<US>,
                 if (text != null && text.length > MAX_MESSAGE_LENGTH) {
                     bot.sendMessage(
                         chatId = ChatId.fromId(chatId),
-                        text = "❌ Message to long (max. $MAX_MESSAGE_LENGTH symbols)"
+                        text = messageProvider.getMessage(MessageKeys.MESSAGE_TOO_LONG, MAX_MESSAGE_LENGTH)
                     )
                     return@text
                 }

@@ -32,7 +32,7 @@ abstract class PaginationPresenter<US : BaseUserSession, T>(val messageProvider:
                 it
             },
             onFailure = {
-                return "❌ Ошибка загрузки данных. Попробуйте позже." to InlineKeyboardMarkup.create()
+                return messageProvider.getMessage(MessageKeys.DATA_LOADING_ERROR) to InlineKeyboardMarkup.create()
             }
         )
 
@@ -41,18 +41,18 @@ abstract class PaginationPresenter<US : BaseUserSession, T>(val messageProvider:
 
         val text = buildText(items, userState, safePage, totalCount)
         if (text.length > 4096) {
-            logger.error(">>> Text too long: ${text.length} > 4096")
-            return "❌ Слишком много данных на странице. Нужно уменьшить количество элементов." to InlineKeyboardMarkup.create()
+            logger.error("Text too long: ${text.length} > 4096")
+            return messageProvider.getMessage(MessageKeys.TOO_MUCH_DATA_ON_PAGE) to InlineKeyboardMarkup.create()
         }
 
         val keyboard = createKeyboard(safePage, totalPages, *words)
 
         return text to keyboard.getOrElse {
             if(it is TooManyWordsException) {
-                return "❌ Слишком много ключевых слов" to InlineKeyboardMarkup.create()
+                return messageProvider.getMessage(MessageKeys.TOO_MANY_KEYWORDS) to InlineKeyboardMarkup.create()
             }
             logger.warn("Unknown error " + it.message)
-            return "❌ Неизвестная ошибка" to InlineKeyboardMarkup.create()
+            return messageProvider.getMessage(MessageKeys.UNKNOWN_ERROR) to InlineKeyboardMarkup.create()
         }
     }
 
@@ -87,7 +87,7 @@ abstract class PaginationPresenter<US : BaseUserSession, T>(val messageProvider:
         val testDataLength = "$callBackPrefix$dataSeparator${page - 1}$wordsData".toByteArray().size
 
         if (testDataLength > maxDataLength) {
-            return Result.failure(TooManyWordsException("Слишком много ключевых слов!"))
+            return Result.failure(TooManyWordsException(messageProvider.getMessage(MessageKeys.TOO_MANY_KEYWORDS)))
         }
 
         val buttons = mutableListOf<InlineKeyboardButton>()

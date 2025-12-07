@@ -71,6 +71,7 @@ fun main() {
         userStateRepository,
         listOf(resultsCallBackHandler, bookingsCallBackHandler),
         botToken,
+        messageProvider
     )
 
     stepFactory.itmoBot = bot.telegramBot

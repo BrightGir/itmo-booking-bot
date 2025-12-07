@@ -21,4 +21,10 @@ object MessageKeys {
     const val BOOK_USAGE = "core.book.usage"
     const val DELBOOK_USAGE = "core.delbook.usage"
     const val BOOKINGS_HEADER = "core.bookings.header"
+    const val RATE_LIMIT_MESSAGE = "core.rate_limit_message"
+    const val MESSAGE_TOO_LONG = "core.message_too_long"
+    const val DATA_LOADING_ERROR = "core.data_loading_error"
+    const val TOO_MUCH_DATA_ON_PAGE = "core.too_much_data_on_page"
+    const val TOO_MANY_KEYWORDS = "core.too_many_keywords"
+    const val UNKNOWN_ERROR = "core.unknown_error"
 }

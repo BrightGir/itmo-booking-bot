@@ -49,6 +49,8 @@ class PaginationPresenterTest {
         presenter = TestPaginationPresenter(messageProvider, dataProvider, itemsPerPage = 2)
 
         coEvery { messageProvider.getMessage(MessageKeys.RESULTS_EMPTY) } returns "Ничего не найдено."
+        coEvery { messageProvider.getMessage(MessageKeys.DATA_LOADING_ERROR) } returns "❌ Ошибка загрузки данных. Попробуйте позже."
+        coEvery { messageProvider.getMessage(MessageKeys.TOO_MANY_KEYWORDS) } returns "❌ Слишком много ключевых слов"
         coEvery { dataProvider.mapItemToString(any()) } answers { "Элемент: ${firstArg<TestItem>().name}" }
     }
 
@@ -127,7 +129,7 @@ class PaginationPresenterTest {
         fun `should handle dataProvider failure`() = runTest {
             coEvery { dataProvider.getItems(any(), any(), any()) } returns Result.failure(IOException("DB is down"))
             val (text, keyboard) = presenter.renderPage(testUserState, 0)
-            assertEquals("❌ Ошибка загрузки данных. Попробуйте позже.", text)
+            assertEquals(messageProvider.getMessage(MessageKeys.DATA_LOADING_ERROR), text)
             assertTrue(keyboard.inlineKeyboard.isEmpty())
         }
 
@@ -136,7 +138,7 @@ class PaginationPresenterTest {
             val longWord = "a".repeat(60)
             coEvery { dataProvider.getItemsWithMatches(any(), any(), any(), any()) } returns Result.success(1 to listOf(items[0]))
             val (text, keyboard) = presenter.renderPage(testUserState, 0, longWord)
-            assertEquals("❌ Слишком много ключевых слов", text)
+            assertEquals(messageProvider.getMessage(MessageKeys.TOO_MANY_KEYWORDS), text)
             assertTrue(keyboard.inlineKeyboard.isEmpty())
         }
 
