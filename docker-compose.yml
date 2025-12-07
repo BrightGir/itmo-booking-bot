@@ -10,7 +10,7 @@ services:
     env_file:
       - .env
     environment:
-      - DATASOURCE_URL=jdbc:sqlite:/app/data/kot-booking.db
+      - DATASOURCE_URL=${DATASOURCE_URL}
       - JAVA_OPTS=-Xmx512m
       - BOT_TOKEN=${BOT_TOKEN}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
