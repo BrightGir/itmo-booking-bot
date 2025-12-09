@@ -9,17 +9,19 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import ru.bright.CustomUserStateRepository
 import ru.bright.model.UserSession
 import ru.bright.model.UserState
 
 class ItmoAuthServiceTest {
 
     private val clientFactory: ClientFactory = mockk()
+    private val userStateRepository: CustomUserStateRepository = mockk()
     private lateinit var authService: ItmoAuthService
 
     @BeforeEach
     fun setup() {
-        authService = ItmoAuthService(clientFactory)
+        authService = ItmoAuthService(clientFactory, userStateRepository)
     }
 
     @Nested
