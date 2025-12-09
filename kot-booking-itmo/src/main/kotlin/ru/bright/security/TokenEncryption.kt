@@ -30,6 +30,7 @@ object TokenEncryption {
     }
     
     fun encrypt(data: String): String {
+        if(isEncrypted(data)) return data
         return try {
             val iv = ByteArray(IV_LENGTH_BYTE)
             SecureRandom().nextBytes(iv)
