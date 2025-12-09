@@ -37,7 +37,7 @@ fun main() {
     val clientFactory = ClientFactory(userAgentProvider)
     val messageProvider = DefaultMessageProvider("messages")
     val userStateRepository = CustomUserStateRepository()
-    val authService = ItmoAuthService(clientFactory)
+    val authService = ItmoAuthService(clientFactory, userStateRepository)
     val bookService = ItmoBookService(clientFactory, authService, cacheProvider)
     val dataProvider = ItmoTimeSlotsProvider(cacheProvider)
     val bookingsDataProvider = ItmoUserBookingsDataProvider(cacheProvider)

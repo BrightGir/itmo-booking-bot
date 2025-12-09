@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
+import ru.bright.CustomUserStateRepository
 import ru.bright.db.UserStateEntity
 import ru.bright.json
 import ru.bright.model.UserSession
@@ -26,7 +27,7 @@ data class TokenResponse(
     @SerialName("expires_in") val expiresIn: Int
 )
 
-class ItmoAuthService(val clientFactory: ClientFactory) : AuthService<UserSession> {
+class ItmoAuthService(val clientFactory: ClientFactory, val userStateRepository: CustomUserStateRepository) : AuthService<UserSession> {
 
     private val logger = LoggerFactory.getLogger(ItmoAuthService::class.java)
     private val providerUrl = "https://id.itmo.ru/auth/realms/itmo"
@@ -81,14 +82,7 @@ class ItmoAuthService(val clientFactory: ClientFactory) : AuthService<UserSessio
             val newState = userState.copy(userSession = newSession)
 
             if(withSave) {
-                newSuspendedTransaction {
-                    UserStateEntity.update({ UserStateEntity.userId eq userChatId }) {
-                        it[stateJson] = json.encodeToString(
-                            serializer = UserState.serializer(UserSession.serializer()),
-                            value = newState
-                        )
-                    }
-                }
+                userStateRepository.save(userChatId, newState)
             }
             newSession
         }
