@@ -72,9 +72,9 @@ class ItmoBookService (
                 val result = withTimeout(5000) {
                     newSuspendedTransaction {
                         val existingCount = BookingEntity.select { BookingEntity.userId eq userChatId }.count()
-                        if (existingCount >= 10) {
+                        if (existingCount >= 20) {
                             return@newSuspendedTransaction Result.failure<String>(
-                                Exception("Превышен лимит записей в очереди (макс. 10)")
+                                Exception("Превышен лимит записей в очереди (макс. 20)")
                             )
                         }
                         
@@ -87,7 +87,7 @@ class ItmoBookService (
                                 it[userId] = userChatId
                                 it[timeSlotId] = dataId
                             }
-                            return@newSuspendedTransaction Result.success("Мест нет. Добавлено в очередь авто-записи (${existingCount + 1}/10).")
+                            return@newSuspendedTransaction Result.success("Мест нет. Добавлено в очередь авто-записи (${existingCount + 1}/20).")
                         } else {
                             return@newSuspendedTransaction Result.success("Запись уже в очереди.")
                         }
