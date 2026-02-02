@@ -11,6 +11,8 @@ class LessonTypeTest {
         assertEquals(6, LessonType.DEFAULT.id)
         assertEquals(7, LessonType.EXTERNAT.id)
         assertEquals(2, LessonType.SECTION.id)
+        assertEquals(5, LessonType.DOPSA.id)
+        assertEquals(8, LessonType.EXTERNAL.id)
     }
 
     @Test
@@ -18,6 +20,8 @@ class LessonTypeTest {
         assertEquals("Обычное занятие", LessonType.DEFAULT.description)
         assertEquals("Экстернат", LessonType.EXTERNAT.description)
         assertEquals("Секция", LessonType.SECTION.description)
+        assertEquals("Дополнительное занятие", LessonType.EXTERNAL.description)
+        assertEquals("Допса", LessonType.DOPSA.description)
     }
 
     @Test
@@ -35,10 +39,12 @@ class LessonTypeTest {
     fun `should contain all expected lesson types`() {
         val lessonTypes = LessonType.entries
 
-        assertEquals(3, lessonTypes.size)
+        assertEquals(5, lessonTypes.size)
         assertTrue(lessonTypes.contains(LessonType.DEFAULT))
         assertTrue(lessonTypes.contains(LessonType.EXTERNAT))
         assertTrue(lessonTypes.contains(LessonType.SECTION))
+        assertTrue(lessonTypes.contains(LessonType.EXTERNAL))
+        assertTrue(lessonTypes.contains(LessonType.DOPSA))
     }
 
     @Test
