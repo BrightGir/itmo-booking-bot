@@ -10,7 +10,7 @@ class BookingsPaginationPresenter<US : BaseUserSession, T>(messageProvider: Mess
                                     override val headerBuilder: (resultsCount: Int) -> String
                                     = {messageProvider.getMessage(MessageKeys.BOOKINGS_HEADER, it)}
 
-) : PaginationPresenter<US, T>(messageProvider, dataProvider, itemsPerPage = 15) {
+) : PaginationPresenter<US, T>(messageProvider, dataProvider, itemsPerPage = 10) {
 
 
 
