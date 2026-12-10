@@ -7,6 +7,8 @@ import com.github.kotlintelegrambot.entities.ParseMode
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.HttpHeaders.Authorization
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,9 +65,12 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
         scope.launch {
             while (isActive) {
                 try {
-                    updateGlobalSchedule()
-                    cleanupExpiredBookings()
+                    if (updateGlobalSchedule()) {
+                        cleanupExpiredBookings()
+                    }
                     processAutoBookingQueue()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logger.error("Error in scheduler loop", e)
                 }
@@ -79,23 +84,29 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
         scope.cancel()
     }
 
-    private suspend fun updateGlobalSchedule() {
+    internal suspend fun updateGlobalSchedule(): Boolean {
         logger.info("Starting global schedule update")
 
         val token = tokenProvider.getValidToken()
         if (token == null) {
             logger.error("No valid token available!")
-            return
+            return false
         }
 
-        loadAllSlots(token).onSuccess { slots ->
-            logger.info("Loaded ${slots.size} slots, updating cache")
-            cacheProvider.update(slots)
-            logger.info("Cache updated successfully")
-        }.onFailure { error ->
-            logger.error("Failed to load slots", error)
+        val slots = try {
+            loadAllSlots(token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.error("Failed to load schedule, keeping cached slots", e)
+            return false
         }
+
+        cacheProvider.update(slots)
+        logger.info("Updated schedule cache with ${slots.size} slots")
+        return true
     }
+
     private suspend fun processAutoBookingQueue() {
         val queue = newSuspendedTransaction {
             BookingEntity
@@ -152,35 +163,32 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
         }
     }
 
-    private suspend fun loadAllSlots(token: String): Result<List<TimeSlot>> {
-        return try {
-            val dateFormatter = DateTimeFormatter.ISO_DATE
-            val startDate = LocalDate.now()
-            val endDate = startDate.plusWeeks(2)
-            val allCollectedSlots = mutableListOf<TimeSlot>()
-            val client = clientFactory.getSingle()
-            Building.entries.forEach { building ->
-                try {
-                    val response = client.get("https://my.itmo.ru/api/sport/sign/schedule") {
-                        parameter("building_id", building.id)
-                        parameter("date_start", startDate.format(dateFormatter))
-                        parameter("date_end", endDate.format(dateFormatter))
-                        header(Authorization, "Bearer $token")
-                    }.body<ScheduleResponse>()
+    private suspend fun loadAllSlots(token: String): List<TimeSlot> {
+        val today = LocalDate.now()
+        val startDate = today.format(DateTimeFormatter.ISO_DATE)
+        val endDate = today.plusWeeks(2).format(DateTimeFormatter.ISO_DATE)
+        val client = clientFactory.getSingle()
 
-                    val days = response.result ?: emptyList()
-                    val slots = days.mapNotNull { it.lessons }.flatten()
-
-                    allCollectedSlots.addAll(slots)
-                } catch (e: Exception) {
-                    logger.warn("Error loading building ${building.id}", e)
-                }
+        return Building.entries.flatMap { building ->
+            val response = client.get("https://my.itmo.ru/api/sport/sign/schedule") {
+                parameter("building_id", building.id)
+                parameter("date_start", startDate)
+                parameter("date_end", endDate)
+                header(Authorization, "Bearer $token")
             }
-            logger.debug("Loaded ${allCollectedSlots.size} time slots")
-            Result.success(allCollectedSlots)
-        } catch (e: Exception) {
-            logger.error("Error loading all slots", e)
-            Result.failure(e)
+            check(response.status.isSuccess()) {
+                "Schedule request for building ${building.id} returned HTTP ${response.status}"
+            }
+
+            val schedule = response.body<ScheduleResponse>()
+            check(schedule.errorCode == 0) {
+                "ITMO schedule error ${schedule.errorCode} for building ${building.id}: ${schedule.errorMessage.orEmpty()}"
+            }
+
+            val days = checkNotNull(schedule.result) {
+                "ITMO schedule response for building ${building.id} has no result"
+            }
+            days.flatMap { day -> day.lessons.orEmpty() }
         }
     }
 

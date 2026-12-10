@@ -1,18 +1,16 @@
 package ru.bright.service.provider
 
 import ru.bright.model.TimeSlot
-import java.util.concurrent.ConcurrentHashMap
 
 class CacheProvider {
-    private val cache = ConcurrentHashMap<Long, TimeSlot>()
+    @Volatile
+    private var cache: Map<Long, TimeSlot> = emptyMap()
 
     fun getAll(): List<TimeSlot> = cache.values.toList()
 
     fun getById(lessonId: Long): TimeSlot? = cache[lessonId]
 
     fun update(newSlots: List<TimeSlot>) {
-        cache.clear()
-        newSlots.forEach { cache[it.id] = it }
+        cache = newSlots.associateBy { it.id }
     }
-
 }
