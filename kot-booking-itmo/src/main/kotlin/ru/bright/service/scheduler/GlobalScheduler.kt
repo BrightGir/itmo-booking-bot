@@ -17,12 +17,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.plus
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.util.concurrent.ConcurrentLinkedQueue
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
-import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.slf4j.LoggerFactory
@@ -47,6 +49,8 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
                       private val authService: ItmoAuthService
 ) {
 
+    private companion object { const val MAX_WORKERS = 4 }
+
     private val logger = LoggerFactory.getLogger(GlobalScheduler::class.java)
     
     private var _bot: Bot? = null
@@ -68,7 +72,7 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
                     if (updateGlobalSchedule()) {
                         cleanupExpiredBookings()
                     }
-                    processAutoBookingQueue()
+                    processAutoBookingQueue(::tryAutoBook)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -107,52 +111,72 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
         return true
     }
 
-    private suspend fun processAutoBookingQueue() {
+    internal suspend fun processAutoBookingQueue(attempt: suspend (Long, Long) -> Unit) {
         val queue = newSuspendedTransaction {
-            BookingEntity
-                .select(BookingEntity.userId, BookingEntity.timeSlotId)
-                .limit(30)
+            BookingEntity.select(BookingEntity.userId, BookingEntity.timeSlotId)
+                .orderBy(BookingEntity.id)
                 .map { it[BookingEntity.userId] to it[BookingEntity.timeSlotId] }
         }
-
-        val chunks = queue.chunked(10)
-        for (chunk in chunks) {
-            for (pair in chunk) {
-                val (userChatId, timeSlotId) = pair
-
-                 scope.launch {
-                     tryAutoBook(userChatId, timeSlotId)
-                 }
+        // Keep one user's refreshes serial. Await every worker before starting another cycle.
+        val users = ConcurrentLinkedQueue(queue.distinct().groupBy { it.first }.values)
+        logger.info("Auto-booking cycle entries={} users={}", queue.size, users.size)
+        coroutineScope {
+            repeat(minOf(MAX_WORKERS, users.size)) {
+                launch {
+                    while (isActive) {
+                        val bookings = users.poll() ?: break
+                        for ((user, slot) in bookings) {
+                            currentCoroutineContext().ensureActive()
+                            try {
+                                logger.info("Auto-booking check user={} slot={}", user, slot)
+                                attempt(user, slot)
+                            } catch (e: Exception) {
+                                // A local timeout must not abandon the rest of the queue.
+                                currentCoroutineContext().ensureActive()
+                                logger.error("Auto-booking error user={} slot={} type={}", user, slot, e.javaClass.simpleName)
+                            }
+                        }
+                    }
+                }
             }
-
-            delay(100)
         }
     }
+
     private suspend fun tryAutoBook(userChatId: Long, timeSlotId: Long) {
-        val timeSlot = cacheProvider.getById(timeSlotId.toLong()) ?: run {
+        val context = "user=$userChatId slot=$timeSlotId"
+        val timeSlot = cacheProvider.getById(timeSlotId) ?: run {
+            logger.info("Auto-booking skipped $context reason=slot_missing")
             return
         }
         val userState = newSuspendedTransaction {
-            UserStateEntity
-                .select { UserStateEntity.userId eq userChatId }
-                .firstOrNull()
-                ?.toUserState()
-        } ?: run {
-         //   removeFromQueue(userChatId, timeSlotId)
-            return
-        }
+            // A user may have cancelled while waiting for a worker.
+            val queued = BookingEntity.selectAll().where {
+                (BookingEntity.userId eq userChatId) and (BookingEntity.timeSlotId eq timeSlotId)
+            }.limit(1).any()
+            if (!queued) {
+                logger.info("Auto-booking skipped $context reason=removed")
+                return@newSuspendedTransaction null
+            }
+            UserStateEntity.selectAll().where { UserStateEntity.userId eq userChatId }
+                .firstOrNull()?.toUserState()
+                .also { if (it == null) logger.warn("Auto-booking skipped $context reason=user_missing") }
+        } ?: return
 
-        val validatedSession = authService.validateSession(true, userState, userChatId).getOrElse {
+        val session = authService.validateSession(true, userState, userChatId).getOrElse {
+            currentCoroutineContext().ensureActive()
+            logger.warn("Auto-booking skipped $context reason=session_failed type=${it.javaClass.simpleName}")
             return
         }
-        val updatedUserState = userState.copy(userSession = validatedSession)
-        bookService.tryBook(isAutomatic = true, updatedUserState, userChatId, timeSlotId).onSuccess {
-            removeFromQueue(userChatId, timeSlotId)
-            val message = "Запись подтверждена! \n$timeSlot"
-            bot.sendMessage(chatId =  ChatId.fromId(userChatId), text = message, parseMode = ParseMode.MARKDOWN)
-        }.onFailure {
-            logger.warn("Booking failed: ${it.message}")
+        logger.info("Auto-booking attempt $context")
+        bookService.tryBook(true, userState.copy(userSession = session), userChatId, timeSlotId).getOrElse {
+            currentCoroutineContext().ensureActive()
+            logger.warn("Auto-booking failed $context type=${it.javaClass.simpleName}")
+            return
         }
+        logger.info("Auto-booking confirmed $context")
+        removeFromQueue(userChatId, timeSlotId)
+        val message = "Запись подтверждена! \n$timeSlot"
+        bot.sendMessage(chatId = ChatId.fromId(userChatId), text = message, parseMode = ParseMode.MARKDOWN)
     }
 
     private suspend fun removeFromQueue(userChatId: Long, timeSlotId: Long) {
@@ -202,13 +226,14 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
 
         val toDelete = newSuspendedTransaction {
             BookingEntity
-                .slice(BookingEntity.id, BookingEntity.timeSlotId)
-                .selectAll()
+                .select(BookingEntity.id, BookingEntity.timeSlotId)
                 .mapNotNull { row ->
                     val slotId = row[BookingEntity.timeSlotId]
                     val slot = cacheProvider.getById(slotId)
 
                     if (slot == null || ZonedDateTime.parse(slot.date).isBefore(now)) {
+                        val reason = if (slot == null) "slot_missing" else "expired"
+                        logger.info("Auto-booking cleanup slot={} reason={}", slotId, reason)
                         row[BookingEntity.id]
                     } else {
                         null

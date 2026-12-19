@@ -1,7 +1,7 @@
 package ru.bright
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
@@ -30,12 +30,11 @@ class CustomUserStateRepository : UserStateRepository<UserSession> {
                         ?.toUserState()
                 }
             }
-        } catch (e: TimeoutCancellationException) {
-            logger.error("Timeout finding user state for chatId: $userChatId")
-            null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.error("Error finding user state for chatId: $userChatId", e)
-            null
+            throw e
         }
     }
 
@@ -63,10 +62,11 @@ class CustomUserStateRepository : UserStateRepository<UserSession> {
                 }
             }
             logger.debug("User state saved for chatId: $userChatId")
-        } catch (e: TimeoutCancellationException) {
-            logger.error("Timeout saving user state for chatId: $userChatId")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logger.error("Error saving user state for chatId: $userChatId", e)
+            throw e
         }
     }
 }

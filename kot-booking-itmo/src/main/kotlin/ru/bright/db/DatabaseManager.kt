@@ -4,6 +4,7 @@ import BookingEntity
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.jetbrains.exposed.sql.Database
+import org.jetbrains.exposed.sql.DatabaseConfig
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.slf4j.LoggerFactory
@@ -12,17 +13,12 @@ object DatabaseManager {
 
     private val logger = LoggerFactory.getLogger(DatabaseManager::class.java)
 
-    private val dataSource = HikariConfig().apply {
-        jdbcUrl = System.getenv("DATASOURCE_URL") ?: run {
-            logger.error("DATASOURCE_URL environment variable not set")
-            throw IllegalStateException("DATASOURCE_URL is required")
-        }
-        driverClassName = "org.sqlite.JDBC"
-        maximumPoolSize = 10
-    }.let { HikariDataSource(it) }
+    private val dataSource by lazy {
+        sqlitePool(checkNotNull(System.getenv("DATASOURCE_URL")) { "DATASOURCE_URL is required" })
+    }
 
     fun init() {
-        Database.connect(dataSource)
+        connectSqlite(dataSource)
 
         try {
             transaction {
@@ -44,3 +40,20 @@ object DatabaseManager {
         }
     }
 }
+
+internal fun sqlitePool(url: String) = HikariDataSource(HikariConfig().apply {
+    jdbcUrl = url
+    driverClassName = "org.sqlite.JDBC"
+    // Serialize all transactions, including queue changes outside the state repository.
+    maximumPoolSize = 1
+    connectionTimeout = 2_000
+    addDataSourceProperty("busy_timeout", "2000")
+    addDataSourceProperty("journal_mode", "WAL")
+})
+
+internal fun connectSqlite(pool: HikariDataSource) = Database.connect(
+    pool, databaseConfig = DatabaseConfig {
+        // Leave room for both pool acquisition and SQLite waiting inside the 5s deadline.
+        defaultMaxAttempts = 1
+    }
+)

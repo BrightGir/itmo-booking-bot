@@ -95,6 +95,10 @@ class ItmoBookService (
                 }
                 result
             } else {
+                if (isAutomatic) {
+                    logger.info("ITMO rejection user={} slot={} code={} noSeats={}",
+                        userChatId, dataId, response.errorCode, isNoSeatsError)
+                }
                 val errorText = response.errorMessage ?: "Код ошибки: ${response.errorCode}"
                 return Result.failure(Exception(errorText))
             }
