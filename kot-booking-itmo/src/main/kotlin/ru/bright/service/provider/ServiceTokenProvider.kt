@@ -4,8 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.selectAll
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.slf4j.LoggerFactory
+import ru.bright.db.sqliteTransaction
 import ru.bright.db.UserStateEntity
 import ru.bright.db.UserStateEntity.toUserState
 import ru.bright.db.UserStateEntity.userId
@@ -45,7 +45,7 @@ class ServiceTokenProvider(
     }
 
     private suspend fun findAndCacheValidToken(): String? {
-        val candidates = newSuspendedTransaction {
+        val candidates = sqliteTransaction {
             UserStateEntity
                 .selectAll()
                 .orderBy(UserStateEntity.lastActivity to SortOrder.DESC)

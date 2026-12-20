@@ -5,7 +5,7 @@ import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.selectAll
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
+import ru.bright.db.sqliteTransaction
 import ru.bright.model.TimeSlot
 import ru.bright.model.UserSession
 import ru.bright.model.UserState
@@ -18,7 +18,7 @@ class ItmoUserBookingsDataProvider(val cacheProvider: CacheProvider) : DataProvi
                                   pageSize: Int): Result<Pair<Int, List<TimeSlot>>> {
         val session = userState.userSession ?: throw IllegalStateException("Пользователь не найден")
         if(!session.isAuthenticated) throw SecurityException("Требуется авторизация")
-        val timeSlotIds: List<Long> = newSuspendedTransaction {
+        val timeSlotIds: List<Long> = sqliteTransaction {
             BookingEntity
                 .select { BookingEntity.userId eq session.userChatId }
                 .map { it[BookingEntity.timeSlotId] }

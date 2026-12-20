@@ -21,11 +21,11 @@ class BookingStorageTest {
     private val url get() = "jdbc:sqlite:" + dir.resolve("test.db")
     private val repository = CustomUserStateRepository()
 
-    private fun withDatabase(block: suspend () -> Unit) {
+    private fun withDatabase(block: suspend com.zaxxer.hikari.HikariDataSource.() -> Unit) {
         val pool = sqlitePool(url)
         val db = connectSqlite(pool)
         try {
-            runBlocking { block() }
+            runBlocking { pool.block() }
         } finally {
             TransactionManager.closeAndUnregister(db)
             pool.close()
@@ -40,9 +40,42 @@ class BookingStorageTest {
         assertFailsWith<java.sql.SQLException> { repository.save(1L, UserState()) }
     }
 
+    @Test fun fiveConnectionsCanBeUsedAtOnce() {
+        sqlitePool(url).use { pool ->
+            val held = mutableListOf<java.sql.Connection>()
+            try {
+                repeat(5) { held.add(pool.connection) }
+                assertEquals(5, pool.hikariPoolMXBean.activeConnections)
+                held.forEach { assertTrue(it.isValid(1)) }
+            } finally {
+                held.forEach { it.close() }
+            }
+        }
+    }
+
+    @Test fun queueCanRunAgainAfterPoolTimeout() = withDatabase {
+        transaction { SchemaUtils.create(UserStateEntity, BookingEntity) }
+        val scheduler = GlobalScheduler(mockk(), mockk(), mockk(), mockk(), mockk())
+        val held = mutableListOf<java.sql.Connection>()
+        try {
+            try {
+                repeat(maximumPoolSize) { held.add(connection) }
+                assertFailsWith<java.sql.SQLException> {
+                    scheduler.processAutoBookingQueue { _, _ -> fail("Empty queue") }
+                }
+            } finally {
+                held.forEach { it.close() }
+            }
+            currentCoroutineContext().ensureActive()
+            scheduler.processAutoBookingQueue { _, _ -> fail("Empty queue") }
+        } finally {
+            scheduler.stop()
+        }
+    }
+
     @Test fun sqliteSettings() {
         sqlitePool(url).use { pool ->
-            assertEquals(1, pool.maximumPoolSize)
+            assertEquals(5, pool.maximumPoolSize)
             pool.connection.use { connection ->
                 connection.createStatement().use { statement ->
                     fun pragma(name: String) = statement.executeQuery("PRAGMA $name").use {

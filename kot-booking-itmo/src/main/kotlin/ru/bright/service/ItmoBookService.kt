@@ -12,8 +12,8 @@ import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.select
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.slf4j.LoggerFactory
+import ru.bright.db.sqliteWrite
 import ru.bright.model.UserSession
 import ru.bright.model.UserState
 import ru.bright.service.exceptions.SlotNotFoundException
@@ -70,10 +70,10 @@ class ItmoBookService (
 
             if (!isAutomatic && isNoSeatsError) {
                 val result = withTimeout(5000) {
-                    newSuspendedTransaction {
+                    sqliteWrite {
                         val existingCount = BookingEntity.select { BookingEntity.userId eq userChatId }.count()
                         if (existingCount >= 20) {
-                            return@newSuspendedTransaction Result.failure<String>(
+                            return@sqliteWrite Result.failure<String>(
                                 Exception("Превышен лимит записей в очереди (макс. 20)")
                             )
                         }
@@ -87,9 +87,9 @@ class ItmoBookService (
                                 it[userId] = userChatId
                                 it[timeSlotId] = dataId
                             }
-                            return@newSuspendedTransaction Result.success("Мест нет. Добавлено в очередь авто-записи (${existingCount + 1}/20).")
+                            return@sqliteWrite Result.success("Мест нет. Добавлено в очередь авто-записи (${existingCount + 1}/20).")
                         } else {
-                            return@newSuspendedTransaction Result.success("Запись уже в очереди.")
+                            return@sqliteWrite Result.success("Запись уже в очереди.")
                         }
                     }
                 }
@@ -114,7 +114,7 @@ class ItmoBookService (
             return Result.failure(error)
         }
         val booking = withTimeout(5000) {
-            newSuspendedTransaction {
+            sqliteWrite {
                 BookingEntity
                     .deleteWhere { (BookingEntity.timeSlotId eq dataId.toLong()) and (BookingEntity.userId eq userChatId) }
             }

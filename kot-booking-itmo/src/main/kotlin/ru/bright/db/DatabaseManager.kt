@@ -3,6 +3,11 @@ package ru.bright.db
 import BookingEntity
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.jetbrains.exposed.sql.Transaction
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.DatabaseConfig
 import org.jetbrains.exposed.sql.SchemaUtils
@@ -44,8 +49,7 @@ object DatabaseManager {
 internal fun sqlitePool(url: String) = HikariDataSource(HikariConfig().apply {
     jdbcUrl = url
     driverClassName = "org.sqlite.JDBC"
-    // Serialize all transactions, including queue changes outside the state repository.
-    maximumPoolSize = 1
+    maximumPoolSize = 5
     connectionTimeout = 2_000
     addDataSourceProperty("busy_timeout", "2000")
     addDataSourceProperty("journal_mode", "WAL")
@@ -57,3 +61,13 @@ internal fun connectSqlite(pool: HikariDataSource) = Database.connect(
         defaultMaxAttempts = 1
     }
 )
+
+private val writer = Mutex()
+
+// Keep blocking JDBC work on IO. A failed transaction must leave the caller able to retry.
+internal suspend fun <T> sqliteTransaction(block: Transaction.() -> T): T =
+    withContext(Dispatchers.IO) { transaction { block() } }
+
+// Acquire the writer lock before borrowing a connection so readers can still use the pool.
+internal suspend fun <T> sqliteWrite(block: Transaction.() -> T): T =
+    writer.withLock { sqliteTransaction(block) }

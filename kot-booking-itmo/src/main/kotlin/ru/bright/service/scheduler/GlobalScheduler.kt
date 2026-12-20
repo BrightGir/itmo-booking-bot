@@ -26,8 +26,9 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.selectAll
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.slf4j.LoggerFactory
+import ru.bright.db.sqliteTransaction
+import ru.bright.db.sqliteWrite
 import ru.bright.db.UserStateEntity
 import ru.bright.db.UserStateEntity.toUserState
 import ru.bright.model.Building
@@ -112,7 +113,7 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
     }
 
     internal suspend fun processAutoBookingQueue(attempt: suspend (Long, Long) -> Unit) {
-        val queue = newSuspendedTransaction {
+        val queue = sqliteTransaction {
             BookingEntity.select(BookingEntity.userId, BookingEntity.timeSlotId)
                 .orderBy(BookingEntity.id)
                 .map { it[BookingEntity.userId] to it[BookingEntity.timeSlotId] }
@@ -148,14 +149,14 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
             logger.info("Auto-booking skipped $context reason=slot_missing")
             return
         }
-        val userState = newSuspendedTransaction {
+        val userState = sqliteTransaction {
             // A user may have cancelled while waiting for a worker.
             val queued = BookingEntity.selectAll().where {
                 (BookingEntity.userId eq userChatId) and (BookingEntity.timeSlotId eq timeSlotId)
             }.limit(1).any()
             if (!queued) {
                 logger.info("Auto-booking skipped $context reason=removed")
-                return@newSuspendedTransaction null
+                return@sqliteTransaction null
             }
             UserStateEntity.selectAll().where { UserStateEntity.userId eq userChatId }
                 .firstOrNull()?.toUserState()
@@ -180,7 +181,7 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
     }
 
     private suspend fun removeFromQueue(userChatId: Long, timeSlotId: Long) {
-        newSuspendedTransaction {
+        sqliteWrite {
             BookingEntity.deleteWhere {
                 (BookingEntity.userId eq userChatId) and (BookingEntity.timeSlotId eq timeSlotId)
             }
@@ -224,7 +225,7 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
             return
         }
 
-        val toDelete = newSuspendedTransaction {
+        val toDelete = sqliteTransaction {
             BookingEntity
                 .select(BookingEntity.id, BookingEntity.timeSlotId)
                 .mapNotNull { row ->
@@ -242,7 +243,7 @@ class GlobalScheduler(private val cacheProvider: CacheProvider,
         }
 
         if (toDelete.isNotEmpty()) {
-            newSuspendedTransaction {
+            sqliteWrite {
                 BookingEntity.deleteWhere {
                     BookingEntity.id inList toDelete
                 }

@@ -1,13 +1,13 @@
 package ru.bright
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.sql.selectAll
-import org.jetbrains.exposed.sql.transactions.experimental.newSuspendedTransaction
 import org.jetbrains.exposed.sql.upsert
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
+import ru.bright.db.sqliteTransaction
+import ru.bright.db.sqliteWrite
 import ru.bright.db.UserStateEntity
 import ru.bright.db.UserStateEntity.toUserState
 import ru.bright.model.UserSession
@@ -23,7 +23,7 @@ class CustomUserStateRepository : UserStateRepository<UserSession> {
     override suspend fun find(userChatId: Long): UserState<UserSession>? {
         return try {
             withTimeout(5000) {
-                newSuspendedTransaction(Dispatchers.IO) {
+                sqliteTransaction {
                     UserStateEntity.selectAll()
                         .where { UserStateEntity.userId eq userChatId }
                         .firstOrNull()
@@ -50,7 +50,7 @@ class CustomUserStateRepository : UserStateRepository<UserSession> {
                     )
                 } ?: state
                 
-                newSuspendedTransaction(Dispatchers.IO) {
+                sqliteWrite {
                     UserStateEntity.upsert(UserStateEntity.userId) {
                         it[userId] = userChatId
                         it[stateJson] = json.encodeToString(
